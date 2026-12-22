@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Хранилище промптов</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: Arial, sans-serif;
+    background: #1a1a1a;
+    color: #e0e0e0;
+    min-height: 100vh;
+    padding: 20px;
+  }
+  .container { max-width: 1100px; margin: 0 auto; }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 15px 20px;
+    background: #252525;
+    border-left: 4px solid #d93025;
+    margin-bottom: 20px;
+    border-radius: 4px;
+  }
+  h1 { color: #d93025; font-size: 24px; }
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: #888;
+  }
+  .status-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #888;
+  }
+  .status-dot.synced { background: #34a853; }
+  .status-dot.syncing { background: #fbbc04; animation: pulse 1s infinite; }
+  .status-dot.error { background: #d93025; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  .toolbar {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+  .search {
+    flex: 1;
+    min-width: 200px;
+    padding: 10px 15px;
+    background: #252525;
+    border: 1px solid #333;
+    color: #e0e0e0;
+    border-radius: 4px;
+    font-family: Arial, sans-serif;
+  }
+  .search:focus { outline: none; border-color: #d93025; }
+  button {
+    padding: 10px 18px;
+    background: #d93025;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: Arial, sans-serif;
+    font-size: 14px;
+    transition: background 0.2s;
+  }
+  button:hover { background: #b8271c; }
+  button.secondary {
+    background: #2d5a3d;
+  }
+  button.secondary:hover { background: #34a853; }
+  button.ghost {
+    background: transparent;
+    border: 1px solid #444;
+    color: #ccc;
+  }
+  button.ghost:hover { background: #333; border-color: #d93025; }
+
+  .prompts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 15px;
+  }
+  .prompt-card {
+    background: #252525;
+    border: 1px solid #333;
+    border-radius: 6px;
+    padding: 15px;
+    transition: border-color 0.2s;
+    display: flex;
+    flex-direction: column;
+  }
+  .prompt-card:hover { border-color: #d93025; }
+  .prompt-title {
+    font-size: 16px;
+    font-weight: bold;
+    color: #e0e0e0;
+    margin-bottom: 8px;
+    padding-right: 30px;
+    word-break: break-word;
+  }
+  .prompt-category {
+    display: inline-block;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: #3d2d2d;
+    color: #f28b82;
+    margin-bottom: 10px;
+    align-self: flex-start;
+  }
+  .prompt-text {
+    font-family: Consolas, monospace;
+    font-size: 13px;
+    color: #b0b0b0;
+    background: #1a1a1a;
+    padding: 10px;
+    border-radius: 4px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    flex: 1;
+    max-height: 180px;
+    overflow-y: auto;
+    margin-bottom: 10px;
+  }
+  .prompt-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .prompt-actions button {
+    padding: 6px 12px;
+    font-size: 12px;
+    flex: 1;
+    min-width: 70px;
+  }
+  .delete-btn {
+    background: transparent;
+    border: 1px solid #5a2d2d;
+    color: #f28b82;
+  }
+  .delete-btn:hover { background: #3d2d2d; }
+
+  .empty {
+    text-align: center;
+    padding: 60px 20px;
+    color: #666;
+  }
+  .empty h2 { color: #d93025; margin-bottom: 10px; }
+
+  /* Modal */
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.7);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .modal-overlay.active { display: flex; }
+  .modal {
+    background: #252525;
+    border-radius: 6px;
+    padding: 25px;
+    width: 100%;
+    max-width: 600px;
+    border-top: 3px solid #d93025;
+  }
+  .modal h2 {
+    color: #d93025;
+    margin-bottom: 15px;
+    font-size: 20px;
+  }
+  .form-group { margin-bottom: 15px; }
+  .form-group label {
+    display: block;
+    margin-bottom: 6px;
+    color: #aaa;
+    font-size: 13px;
+  }
+  .form-group input, .form-group textarea {
+    width: 100%;
+    padding: 10px;
+    background: #1a1a1a;
+    border: 1px solid #333;
+    color: #e0e0e0;
+    border-radius: 4px;
+    font-family: Arial, sans-serif;
+  }
+  .form-group textarea {
+    font-family: Consolas, monospace;
+    min-height: 150px;
+    resize: vertical;
+  }
+  .form-group input:focus, .form-group textarea:focus {
+    outline: none;
+    border-color: #d93025;
+  }
+  .modal-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+    margin-top: 20px;
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    padding: 12px 20px;
+    background: #34a853;
+    color: white;
+    border-radius: 4px;
+    opacity: 0;
+    transform: translateY(20px);
+    transition: all 0.3s;
+    z-index: 200;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.error { background: #d93025; }
+
+  .sync-panel {
+    display: none;
+    background: #252525;
+    border: 1px solid #333;
+    border-radius: 6px;
+    padding: 15px;
+    margin-bottom: 20px;
+  }
+  .sync-panel.active { display: block; }
+  .sync-code {
+    font-family: Consolas, monospace;
+    background: #1a1a1a;
+    padding: 10px;
+    border-radius: 4px;
+    color: #34a853;
+    margin: 10px 0;
+    word-break: break-all;
+    font-size: 13px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>◆ Хранилище промптов</h1>
+    <div class="status">
+      <div class="status-dot" id="statusDot"></div>
+      <span id="statusText">Не подключено</span>
+    </div>
+  </header>
+
+  <div class="sync-panel" id="syncPanel">
+    <strong style="color:#d93025;">Синхронизация между устройствами</strong>
+    <p style="color:#aaa; font-size:13px; margin-top:6px;">
+      Используйте этот код на другом устройстве, чтобы синхронизировать промпты.
+    </p>
+    <div class="sync-code" id="syncCode">—</div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <button class="secondary" onclick="copySyncCode()">Скопировать код</button>
+      <button class="ghost" onclick="document.getElementById('syncPanel').classList.remove('active')">Скрыть</button>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <input type="text" class="search" id="search" placeholder="Поиск по названию, категории или тексту...">
+    <button onclick="openModal()">+ Новый промпт</button>
+    <button class="secondary" onclick="showSyncPanel()">Синхронизация</button>
+    <button class="ghost" onclick="exportData()">Экспорт</button>
+  </div>
+
+  <div class="prompts" id="promptsList"></div>
+</div>
+
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <h2 id="modalTitle">Новый промпт</h2>
+    <div class="form-group">
+      <label>Название</label>
+      <input type="text" id="promptTitle" placeholder="Например: Генератор кода">
+    </div>
+    <div class="form-group">
+      <label>Категория</label>
+      <input type="text" id="promptCategory" placeholder="Например: код, текст, идеи">
+    </div>
+    <div class="form-group">
+      <label>Текст промпта</label>
+      <textarea id="promptText" placeholder="Введите текст промпта..."></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="ghost" onclick="closeModal()">Отмена</button>
+      <button onclick="savePrompt()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="syncModal">
+  <div class="modal">
+    <h2>Подключить устройство</h2>
+    <div class="form-group">
+      <label>Введите код синхронизации</label>
+      <input type="text" id="syncInput" placeholder="Вставьте код с другого устройства">
+    </div>
+    <div class="modal-actions">
+      <button class="ghost" onclick="closeSyncModal()">Отмена</button>
+      <button onclick="connectSync()">Подключить</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// === Конфигурация синхронизации через jsonblob.com ===
+const SYNC_API = 'https://jsonblob.com/api/jsonBlob';
+const STORAGE_KEY = 'prompts_data';
+const BLOB_ID_KEY = 'prompts_blob_id';
+
+let prompts = [];
+let currentEditId = null;
+let syncTimer = null;
+let lastSyncHash = '';
+
+// === Инициализация ===
+async function init() {
+  loadLocal();
+  const blobId = localStorage.getItem(BLOB_ID_KEY);
+  if (blobId) {
+    await syncFromCloud(blobId);
+  } else {
+    await createCloudBlob();
+  }
+  render();
+  startAutoSync();
+}
+
+// === Локальное хранилище ===
+function loadLocal() {
+  try {
+    const data = localStorage.getItem(STORAGE_KEY);
+    prompts = data ? JSON.parse(data) : [];
+  } catch(e) { prompts = []; }
+}
+
+function saveLocal() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(prompts));
+}
+
+// === Облачная синхронизация ===
+async function createCloudBlob() {
+  setStatus('syncing', 'Создание облака...');
+  try {
+    const res = await fetch(SYNC_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ prompts: [], updated: Date.now() })
+    });
+    const location = res.headers.get('Location') || '';
+    const blobId = location.split('/').pop();
+    if (blobId) {
+      localStorage.setItem(BLOB_ID_KEY, blobId);
+      lastSyncHash = hashData(prompts);
+      setStatus('synced', 'Синхронизировано');
+    } else {
+      setStatus('error', 'Ошибка синхронизации');
+    }
+  } catch(e) {
+    setStatus('error', 'Нет соединения');
+  }
+}
+
+async function syncFromCloud(blobId) {
+  setStatus('syncing', 'Загрузка...');
+  try {
+    const res = await fetch(`${SYNC_API}/${blobId}`, {
+      headers: { 'Accept': 'application/json' }
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.prompts && Array.isArray(data.prompts)) {
+        prompts = data.prompts;
+        saveLocal();
+        lastSyncHash = hashData(prompts);
+        setStatus('synced', 'Синхронизировано');
+      }
+    } else {
+      setStatus('error', 'Ошибка загрузки');
+    }
+  } catch(e) {
+    setStatus('error', 'Нет соединения');
+  }
+}
+
+async function syncToCloud() {
+  const blobId = localStorage.getItem(BLOB_ID_KEY);
+  if (!blobId) return;
+  const currentHash = hashData(prompts);
+  if (currentHash === lastSyncHash) {
+    setStatus('synced', 'Синхронизировано');
+    return;
+  }
+  setStatus('syncing', 'Сохранение...');
+  try {
+    await fetch(`${SYNC_API}/${blobId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ prompts: prompts, updated: Date.now() })
+    });
+    lastSyncHash = currentHash;
+    setStatus('synced', 'Синхронизировано');
+  } catch(e) {
+    setStatus('error', 'Ошибка сохранения');
+  }
+}
+
+function startAutoSync() {
+  // Автосинхронизация каждые 15 секунд
+  setInterval(() => syncToCloud(), 15000);
+  // Загрузка изменений с облака каждые 30 секунд
+  setInterval(async () => {
+    const blobId = localStorage.getItem(BLOB_ID_KEY);
+    if (!blobId) return;
+    try {
+      const res = await fetch(`${SYNC_API}/${blobId}`, {
+        headers: { 'Accept': 'application/json' }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.prompts) {
+          const cloudHash = hashData(data.prompts);
+          if (cloudHash !== lastSyncHash) {
+            prompts = data.prompts;
+            saveLocal();
+            lastSyncHash = cloudHash;
+            render();
+            setStatus('synced', 'Синхронизировано');
+          }
+        }
+      }
+    } catch(e) {}
+  }, 30000);
+}
+
+function hashData(data) {
+  const str = JSON.stringify(data);
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) - hash) + str.charCodeAt(i);
+    hash |= 0;
+  }
+  return hash.toString();
+}
+
+// === UI ===
+function setStatus(state, text) {
+  const dot = document.getElementById('statusDot');
+  const txt = document.getElementById('statusText');
+  dot.className = 'status-dot ' + state;
+  txt.textContent = text;
+}
+
+function render() {
+  const list = document.getElementById('promptsList');
+  const query = document.getElementById('search').value.toLowerCase();
+  const filtered = prompts.filter(p =>
+    p.title.toLowerCase().includes(query) ||
+    p.category.toLowerCase().includes(query) ||
+    p.text.toLowerCase().includes(query)
+  );
+
+  if (filtered.length === 0) {
+    list.innerHTML = `
+      <div class="empty" style="grid-column:1/-1;">
+        <h2>Пока пусто</h2>
+        <p>Нажмите "Новый промпт", чтобы добавить первый</p>
+      </div>`;
+    return;
+  }
+
+  list.innerHTML = filtered.map(p => `
+    <div class="prompt-card">
+      <div class="prompt-title">${escapeHtml(p.title)}</div>
+      ${p.category ? `<span class="prompt-category">${escapeHtml(p.category)}</span>` : ''}
+      <div class="prompt-text">${escapeHtml(p.text)}</div>
+      <div class="prompt-actions">
+        <button onclick="copyPrompt('${p.id}')">Копировать</button>
+        <button class="secondary" onclick="editPrompt('${p.id}')">Изменить</button>
+        <button class="delete-btn" onclick="deletePrompt('${p.id}')">Удалить</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+function openModal() {
+  currentEditId = null;
+  document.getElementById('modalTitle').textContent = 'Новый промпт';
+  document.getElementById('promptTitle').value = '';
+  document.getElementById('promptCategory').value = '';
+  document.getElementById('promptText').value = '';
+  document.getElementById('modal').classList.add('active');
+}
+
+function closeModal() {
+  document.getElementById('modal').classList.remove('active');
+}
+
+function editPrompt(id) {
+  const p = prompts.find(x => x.id === id);
+  if (!p) return;
+  currentEditId = id;
+  document.getElementById('modalTitle').textContent = 'Редактировать промпт';
+  document.getElementById('promptTitle').value = p.title;
+  document.getElementById('promptCategory').value = p.category;
+  document.getElementById('promptText').value = p.text;
+  document.getElementById('modal').classList.add('active');
+}
+
+function savePrompt() {
+  const title = document.getElementById('promptTitle').value.trim();
+  const category = document.getElementById('promptCategory').value.trim();
+  const text = document.getElementById('promptText').value.trim();
+  if (!title || !text) {
+    showToast('Заполните название и текст', true);
+    return;
+  }
+  if (currentEditId) {
+    const p = prompts.find(x => x.id === currentEditId);
+    p.title = title; p.category = category; p.text = text;
+    p.updated = Date.now();
+  } else {
+    prompts.unshift({
+      id: 'p_' + Date.now() + '_' + Math.random().toString(36).substr(2,5),
+      title, category, text,
+      created: Date.now(), updated: Date.now()
+    });
+  }
+  saveLocal();
+  render();
+  closeModal();
+  syncToCloud();
+  showToast('Сохранено');
+}
+
+function deletePrompt(id) {
+  if (!confirm('Удалить промпт?')) return;
+  prompts = prompts.filter(p => p.id !== id);
+  saveLocal();
+  render();
+  syncToCloud();
+  showToast('Удалено');
+}
+
+function copyPrompt(id) {
+  const p = prompts.find(x => x.id === id);
+  if (!p) return;
+  navigator.clipboard.writeText(p.text).then(() => {
+    showToast('Скопировано');
+  });
+}
+
+function showSyncPanel() {
+  const blobId = localStorage.getItem(BLOB_ID_KEY);
+  if (!blobId) {
+    showToast('Синхронизация ещё не настроена', true);
+    return;
+  }
+  document.getElementById('syncCode').textContent = blobId;
+  document.getElementById('syncPanel').classList.add('active');
+}
+
+function copySyncCode() {
+  const code = document.getElementById('syncCode').textContent;
+  navigator.clipboard.writeText(code).then(() => {
+    showToast('Код скопирован');
+  });
+}
+
+function exportData() {
+  const blob = new Blob([JSON.stringify(prompts, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'prompts_' + new Date().toISOString().slice(0,10) + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Экспортировано');
+}
+
+function showToast(msg, isError) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (isError ? ' error' : '');
+  setTimeout(() => t.className = 'toast', 2500);
+}
+
+// === Поиск ===
+document.getElementById('search').addEventListener('input', render);
+
+// === Закрытие модалок по клику на оверлей ===
+document.getElementById('modal').addEventListener('click', e => {
+  if (e.target.id === 'modal') closeModal();
+});
+
+// Запуск
+init();
+</script>
+</body>
+</html>
